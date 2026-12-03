@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # Kafka
     KAFKA_ENABLED: bool = False
     KAFKA_BOOTSTRAP_SERVERS: str = ""
+    # SASL_SSL: Confluent (producción). PLAINTEXT: Kafka en Docker (desarrollo).
+    KAFKA_SECURITY_PROTOCOL: str = "SASL_SSL"
     KAFKA_API_KEY: str = ""
     KAFKA_API_SECRET: str = ""
     # Default = group_id histórico de producción, sin variable nueva en Render.
