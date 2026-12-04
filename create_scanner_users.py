@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.models.user import User, UserRole
 from app.core.security import get_password_hash
-from app.kafka.producer import publish_event
+from app.kafka.producer import enqueue
 import asyncio
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -65,23 +65,17 @@ async def main():
             created.append(user)
             print(f"[OK] Creado: {user.email} (id={user.id}, role=scanner)")
 
-        db.commit()
-
-        # Publicar user.registered para sincronizar con booking-service via Kafka
+        # auth-service publica estos eventos: así los conocen user-service y booking-service.
         for user in created:
-            try:
-                await publish_event("user.registered", {
-                    "id": user.id,
-                    "email": user.email,
-                    "first_name": user.first_name,
-                    "last_name": user.last_name,
-                    "phone": user.phone,
-                    "role": user.role.value,
-                })
-                print(f"[Kafka] user.registered publicado para {user.email}")
-            except Exception as e:
-                print(f"[Kafka WARN] No se pudo publicar para {user.email}: {e}")
-                print("  → El usuario existe en auth-service. Sincroniza booking-service manualmente si es necesario.")
+            enqueue(db, "user.registered", {
+                "id": user.id,
+                "email": user.email,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "phone": user.phone,
+                "role": user.role.value,
+            })
+        db.commit()
 
     finally:
         db.close()

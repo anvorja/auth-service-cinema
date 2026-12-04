@@ -8,6 +8,7 @@ from app.models.user import User, UserRole
 from app.schemas.auth import UserRegister, UserLogin
 from app.core.security import verify_password, get_password_hash, create_access_token, decode_token
 from app.core import redis_client
+from app.kafka.producer import enqueue, notify
 
 logger = logging.getLogger(__name__)
 
@@ -47,23 +48,20 @@ class AuthService:
             role=UserRole.CUSTOMER,
         )
         db.add(user)
+        db.flush()
+        # Se guarda con el usuario: sin este evento no podría comprar.
+        enqueue(db, "user.registered", {
+            "id": user.id,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "phone": user.phone,
+            "role": user.role.value,
+        })
         db.commit()
+        notify()
         db.refresh(user)
         logger.info("User registered: %s", user.email)
-
-        # Notificar a user-service para que cree el perfil en cinema_users
-        try:
-            from app.kafka.producer import publish_event
-            await publish_event("user.registered", {
-                "id": user.id,
-                "email": user.email,
-                "first_name": user.first_name,
-                "last_name": user.last_name,
-                "phone": user.phone,
-                "role": user.role.value,
-            })
-        except Exception as e:
-            logger.warning("Could not publish user.registered event: %s", e)
 
         return user
 

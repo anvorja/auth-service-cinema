@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     import asyncio
     from app.core import redis_client
-    from app.kafka.producer import start_producer, stop_producer
+    from app.kafka.producer import run_outbox
     from app.kafka.consumer import start_consumer
     from app.core.database import SessionLocal
 
@@ -33,7 +33,7 @@ async def lifespan(_: FastAPI):
     else:
         logger.warning("Redis blacklist: unavailable — logout will not invalidate tokens")
 
-    await start_producer()
+    outbox_task = asyncio.create_task(run_outbox())
     consumer_task = asyncio.create_task(start_consumer(SessionLocal))
 
     yield
@@ -43,7 +43,11 @@ async def lifespan(_: FastAPI):
         await consumer_task
     except asyncio.CancelledError:
         pass
-    await stop_producer()
+    outbox_task.cancel()
+    try:
+        await outbox_task
+    except asyncio.CancelledError:
+        pass
     logger.info("Auth Service shutting down")
 
 
