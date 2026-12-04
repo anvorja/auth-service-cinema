@@ -34,14 +34,13 @@ Prefijo `/api/v1/auth`.
 | GET | `/me` | Perfil del usuario autenticado |
 | PUT | `/password` | Cambia la contraseña (requiere la actual) |
 | GET | `/verify-token` | Uso interno: otros servicios validan un token (incluye chequeo de blacklist) |
+| POST | `/password-reset/request` | «¿Olvidaste tu contraseña?»: envía el correo, uno cada 15 minutos por cuenta |
 | POST | `/password-reset/confirm` | Confirma el reseteo con el token de un solo uso recibido por correo |
 
 ## Eventos Kafka
 
-- **Publica** `auth.password_reset_requested` — al detectar varios intentos de
-  login fallidos seguidos sobre una cuenta activa (no en un endpoint dedicado
-  de "olvidé mi contraseña"). `notification-service` lo consume para enviar
-  el correo.
+- **Publica** `auth.password_reset_requested` — cuando alguien pulsa «¿Olvidaste tu contraseña?» o falla varias veces
+  seguidas sobre una cuenta activa. `notification-service` lo consume para enviar el correo.
 - **Consume** `user.deactivated` — publicado por `user-service` cuando se
   desactiva una cuenta; marca `is_active=false` en `cinema_auth` para
   invalidar sesiones futuras de ese usuario.
