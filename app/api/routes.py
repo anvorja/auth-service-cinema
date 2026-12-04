@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_token, create_refresh_token, decode_refresh_token
 from app.core import redis_client
+from app.kafka.producer import enqueue, notify
 from app.services.auth_service import AuthService
 from pydantic import BaseModel as _BaseModel, Field
 from app.schemas.auth import (
@@ -55,15 +56,13 @@ async def login(request: Request, login_data: UserLogin, db: Session = Depends(g
                     _token_hash = hashlib.sha256(_token.encode()).hexdigest()
                     redis_client.store_password_reset_token(login_data.email, _token_hash)
                     redis_client.mark_reset_email_sent(login_data.email)
-                    try:
-                        from app.kafka.producer import publish_event
-                        await publish_event("auth.password_reset_requested", {
-                            "user_email": _user.email,
-                            "customer_name": _user.first_name,
-                            "reset_token": _token,
-                        })
-                    except Exception as _e:
-                        logger.warning("Could not publish password reset event: %s", _e)
+                    enqueue(db, "auth.password_reset_requested", {
+                        "user_email": _user.email,
+                        "customer_name": _user.first_name,
+                        "reset_token": _token,
+                    })
+                    db.commit()
+                    notify()
                 exc.detail = (
                     "Credenciales incorrectas. Por seguridad, hemos enviado un correo "
                     "electrónico para restablecer tu contraseña."
