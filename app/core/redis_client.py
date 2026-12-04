@@ -260,27 +260,16 @@ def reset_email_attempts(email: str) -> None:
         logger.error("Error resetting email attempts: %s", exc)
 
 
-def is_reset_email_on_cooldown(email: str) -> bool:
-    """Return True if a reset email was sent to this address within the last 15 minutes."""
+def claim_reset_email(email: str) -> bool:
+    """True si toca enviar el correo: uno cada 15 minutos. Sin Redis no se envía, porque su enlace no serviría."""
     client = _get_client()
     if client is None:
         return False
     try:
-        return client.exists(_reset_cooldown_key(email)) == 1
+        return bool(client.set(_reset_cooldown_key(email), "1", nx=True, ex=_RESET_COOLDOWN_TTL))
     except Exception as exc:
-        logger.error("Error checking reset cooldown: %s", exc)
+        logger.error("Error claiming reset email: %s", exc)
         return False
-
-
-def mark_reset_email_sent(email: str) -> None:
-    """Set cooldown flag so the same address is not emailed again for 15 minutes."""
-    client = _get_client()
-    if client is None:
-        return
-    try:
-        client.setex(_reset_cooldown_key(email), _RESET_COOLDOWN_TTL, "1")
-    except Exception as exc:
-        logger.error("Error marking reset email sent: %s", exc)
 
 
 def store_password_reset_token(email: str, token_hash: str) -> None:

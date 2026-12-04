@@ -13,7 +13,7 @@ from app.core.security import decode_token, create_refresh_token, decode_refresh
 from app.core import redis_client
 from app.kafka.producer import enqueue, notify
 from app.services.auth_service import AuthService
-from pydantic import BaseModel as _BaseModel, Field
+from pydantic import BaseModel as _BaseModel, EmailStr, Field
 from app.schemas.auth import (
     UserRegister, UserLogin, Token, UserResponse,
     LogoutResponse, VerifyTokenResponse,
@@ -44,6 +44,22 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _send_password_reset(db: Session, email: str) -> None:
+    """Uno cada 15 minutos por cuenta. Si la cuenta no existe no hace nada, y quien lo pide no puede notarlo."""
+    user = db.query(User).filter(User.email == email, User.is_active == True).first()
+    if not user or not redis_client.claim_reset_email(email):
+        return
+    token = secrets.token_urlsafe(32)
+    redis_client.store_password_reset_token(email, hashlib.sha256(token.encode()).hexdigest())
+    enqueue(db, "auth.password_reset_requested", {
+        "user_email": user.email,
+        "customer_name": user.first_name,
+        "reset_token": token,
+    })
+    db.commit()
+    notify()
+
+
 @router.post("/login", response_model=Token)
 def login(request: Request, login_data: UserLogin, db: Session = Depends(get_db)):
     if not redis_client.register_login_attempt(login_data.email, _client_ip(request)):
@@ -60,23 +76,7 @@ def login(request: Request, login_data: UserLogin, db: Session = Depends(get_db)
             attempts = redis_client.increment_email_attempt(login_data.email)
 
             if attempts >= redis_client.RESET_TRIGGER_ATTEMPTS:
-                # Only trigger reset for real, active accounts (avoids leaking account existence
-                # through timing — query happens regardless of whether email exists).
-                _user = db.query(User).filter(
-                    User.email == login_data.email, User.is_active == True
-                ).first()
-                if _user and not redis_client.is_reset_email_on_cooldown(login_data.email):
-                    _token = secrets.token_urlsafe(32)
-                    _token_hash = hashlib.sha256(_token.encode()).hexdigest()
-                    redis_client.store_password_reset_token(login_data.email, _token_hash)
-                    redis_client.mark_reset_email_sent(login_data.email)
-                    enqueue(db, "auth.password_reset_requested", {
-                        "user_email": _user.email,
-                        "customer_name": _user.first_name,
-                        "reset_token": _token,
-                    })
-                    db.commit()
-                    notify()
+                _send_password_reset(db, login_data.email)
                 exc.detail = (
                     "Credenciales incorrectas. Por seguridad, hemos enviado un correo "
                     "electrónico para restablecer tu contraseña."
@@ -236,6 +236,17 @@ class PasswordResetConfirmRequest(_BaseModel):
         min_length=8,
         description="Nueva contraseña (mín. 8 caracteres, mayúscula, número y carácter especial)",
     )
+
+
+class PasswordResetRequest(_BaseModel):
+    email: EmailStr
+
+
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+def request_password_reset(data: PasswordResetRequest, db: Session = Depends(get_db)):
+    """«¿Olvidaste tu contraseña?». Responde igual exista o no la cuenta."""
+    _send_password_reset(db, data.email)
+    return {"message": "Si esa cuenta existe, te enviamos un correo para cambiar la contraseña."}
 
 
 @router.post("/password-reset/confirm")
