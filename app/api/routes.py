@@ -35,9 +35,20 @@ async def register(user_data: UserRegister, db: Session = Depends(get_db)):
     return UserResponse.from_orm(user)
 
 
+def _client_ip(request: Request) -> str:
+    """La dirección que añadió el último proxy (Traefik o Render): las anteriores las puede inventar el cliente."""
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
 @router.post("/login", response_model=Token)
 async def login(request: Request, login_data: UserLogin, db: Session = Depends(get_db)):
-    client_ip = request.client.host if request.client else "unknown"
+    if not redis_client.register_login_attempt(login_data.email, _client_ip(request)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Demasiados intentos. Espera 15 minutos o cambia tu contraseña con el correo que te enviamos.",
+            headers={"Retry-After": str(redis_client.LOGIN_WINDOW_SECONDS)},
+        )
 
     try:
         result = AuthService.login_user(db, login_data)
@@ -75,7 +86,7 @@ async def login(request: Request, login_data: UserLogin, db: Session = Depends(g
                 )
         raise
 
-    redis_client.reset_login_attempts(client_ip)
+    redis_client.clear_login_attempts(login_data.email)
     redis_client.reset_email_attempts(login_data.email)
     user = result["user"]
     refresh_token = create_refresh_token(subject=user.email)
@@ -273,6 +284,7 @@ async def confirm_password_reset(
     # One-time use: invalidate the token and clear the attempt counter
     redis_client.delete_password_reset_token(token_hash)
     redis_client.reset_email_attempts(email)
+    redis_client.clear_login_attempts(email)
 
     logger.info("Password reset confirmed for user: %s", email)
     return {"message": "Contraseña restablecida exitosamente. Ya puedes iniciar sesión con tu nueva contraseña."}

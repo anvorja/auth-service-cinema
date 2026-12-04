@@ -19,11 +19,12 @@ from .config import settings
 
 logger = logging.getLogger(__name__)
 
-_LOGIN_WINDOW_SECONDS = 900   # 15 minutes
-_LOGIN_MAX_ATTEMPTS   = 5
+LOGIN_WINDOW_SECONDS = 900   # 15 minutes
+_LOGIN_MAX_ATTEMPTS   = 5      # por cuenta y lugar
+_LOGIN_MAX_ATTEMPTS_PER_ACCOUNT = 20
 
 # After this many consecutive failed logins for the same email, a password
-# reset email is triggered automatically (login is never blocked).
+# reset email is triggered automatically.
 RESET_TRIGGER_ATTEMPTS = 3
 _RESET_TOKEN_TTL       = 1800  # 30 minutes
 _RESET_COOLDOWN_TTL    = 900   # 15 minutes — prevent duplicate emails
@@ -171,51 +172,44 @@ def revoke_all_user_tokens(user_id: int) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Login rate limiting
+# Límite de intentos de contraseña
 # ---------------------------------------------------------------------------
 
-def _rate_limit_key(ip: str) -> str:
-    return f"login_attempts:{ip}"
+def _login_failures_key(email: str) -> str:
+    return f"login_failures:{hashlib.sha256(email.lower().encode()).hexdigest()}"
 
 
-def is_login_allowed(ip: str) -> bool:
-    """Return False if the IP has exceeded the allowed failed-login attempts."""
+def register_login_attempt(email: str, ip: str) -> bool:
+    """
+    Cuenta un intento y dice si se permite. El límite es por cuenta y lugar:
+    quien la ataca no deja fuera a su dueño. El tope por cuenta frena a quien
+    intenta desde muchos lugares. Se cuenta antes de comprobar la contraseña
+    para que no valga mandar muchas a la vez. Sin Redis no se bloquea a nadie.
+    """
     client = _get_client()
     if client is None:
-        return True  # Fail open when Redis is down (availability > security in dev)
+        return True
     try:
-        count = client.get(_rate_limit_key(ip))
-        return count is None or int(count) < _LOGIN_MAX_ATTEMPTS
+        key = _login_failures_key(email)
+        here = client.hincrby(key, ip, 1)
+        if client.ttl(key) < 0:
+            client.expire(key, LOGIN_WINDOW_SECONDS)
+        total = sum(int(attempts) for attempts in client.hvals(key))
+        return here <= _LOGIN_MAX_ATTEMPTS and total <= _LOGIN_MAX_ATTEMPTS_PER_ACCOUNT
     except Exception as exc:
-        logger.error("Error checking rate limit: %s", exc)
+        logger.error("Error checking login attempts: %s", exc)
         return True
 
 
-def increment_login_attempt(ip: str) -> int:
-    """Increment failed-attempt counter for ip. Sets TTL on first increment."""
-    client = _get_client()
-    if client is None:
-        return 0
-    try:
-        key = _rate_limit_key(ip)
-        count = client.incr(key)
-        if count == 1:
-            client.expire(key, _LOGIN_WINDOW_SECONDS)
-        return count
-    except Exception as exc:
-        logger.error("Error incrementing login attempt: %s", exc)
-        return 0
-
-
-def reset_login_attempts(ip: str) -> None:
-    """Clear failed-attempt counter after a successful login."""
+def clear_login_attempts(email: str) -> None:
+    """Al iniciar sesión o cambiar la contraseña."""
     client = _get_client()
     if client is None:
         return
     try:
-        client.delete(_rate_limit_key(ip))
+        client.delete(_login_failures_key(email))
     except Exception as exc:
-        logger.error("Error resetting login attempts: %s", exc)
+        logger.error("Error clearing login attempts: %s", exc)
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +242,7 @@ def increment_email_attempt(email: str) -> int:
         key = _email_attempts_key(email)
         count = client.incr(key)
         if count == 1:
-            client.expire(key, _LOGIN_WINDOW_SECONDS)
+            client.expire(key, LOGIN_WINDOW_SECONDS)
         return count
     except Exception as exc:
         logger.error("Error incrementing email attempt: %s", exc)
