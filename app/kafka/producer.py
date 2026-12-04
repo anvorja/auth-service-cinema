@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import BackgroundSession
 from app.models.outbox import OutboxEvent
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ _LOCK_KEY = 72_005_002
 
 _producer: AIOKafkaProducer | None = None
 _wake = asyncio.Event()
+_loop: asyncio.AbstractEventLoop | None = None
 
 
 def enqueue(db: Session, topic: str, payload: dict[str, Any]) -> None:
@@ -33,7 +34,8 @@ def enqueue(db: Session, topic: str, payload: dict[str, Any]) -> None:
 
 def notify() -> None:
     """Publica ya, sin esperar a la siguiente revisión. Se llama después del commit."""
-    _wake.set()
+    if _loop is not None:
+        _loop.call_soon_threadsafe(_wake.set)
 
 
 async def _get_producer() -> AIOKafkaProducer:
@@ -48,6 +50,7 @@ async def _get_producer() -> AIOKafkaProducer:
             ssl_context=ssl.create_default_context(),
             value_serializer=lambda v: json.dumps(v).encode("utf-8"),
             acks="all",
+            request_timeout_ms=5000,  # un nodo que muere sin avisar no contesta nunca: no esperarlo 40 s
             enable_idempotence=True,
             retry_backoff_ms=1000,
         )
@@ -72,7 +75,7 @@ async def _close_producer() -> None:
 
 async def _publish_pending() -> int:
     """Publica en orden. Al menos una vez: un evento puede repetirse, nunca perderse."""
-    with SessionLocal() as db:
+    with BackgroundSession() as db:
         if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": _LOCK_KEY}):
             return 0
         events = db.scalars(
@@ -90,6 +93,8 @@ async def _publish_pending() -> int:
 
 
 async def run_outbox() -> None:
+    global _loop
+    _loop = asyncio.get_running_loop()
     if not settings.KAFKA_ENABLED:
         logger.info("Kafka deshabilitado — la outbox no se publica")
         return

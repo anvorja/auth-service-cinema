@@ -30,8 +30,8 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def register(user_data: UserRegister, db: Session = Depends(get_db)):
-    user = await AuthService.register_user(db, user_data)
+def register(user_data: UserRegister, db: Session = Depends(get_db)):
+    user = AuthService.register_user(db, user_data)
     return UserResponse.from_orm(user)
 
 
@@ -42,7 +42,7 @@ def _client_ip(request: Request) -> str:
 
 
 @router.post("/login", response_model=Token)
-async def login(request: Request, login_data: UserLogin, db: Session = Depends(get_db)):
+def login(request: Request, login_data: UserLogin, db: Session = Depends(get_db)):
     if not redis_client.register_login_attempt(login_data.email, _client_ip(request)):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -108,7 +108,7 @@ async def login(request: Request, login_data: UserLogin, db: Session = Depends(g
 
 
 @router.post("/logout", response_model=LogoutResponse)
-async def logout(
+def logout(
     token: str = Depends(get_current_token),
     current_user: User = Depends(get_current_user),
 ):
@@ -129,7 +129,7 @@ async def logout(
 
 
 @router.post("/logout-all")
-async def logout_all(current_user: User = Depends(get_current_user)):
+def logout_all(current_user: User = Depends(get_current_user)):
     """
     Invalidate every active session for the current user by blacklisting
     all tracked tokens stored in Redis (Sorted Set user_tokens:<user_id>).
@@ -143,7 +143,7 @@ async def logout_all(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/refresh")
-async def refresh_access_token(body: RefreshRequest, db: Session = Depends(get_db)):
+def refresh_access_token(body: RefreshRequest, db: Session = Depends(get_db)):
     """
     Emite un nuevo access token usando un refresh token válido.
     No requiere Authorization header — el refresh token es la credencial.
@@ -179,7 +179,7 @@ async def refresh_access_token(body: RefreshRequest, db: Session = Depends(get_d
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(current_user: User = Depends(get_current_user)):
+def me(current_user: User = Depends(get_current_user)):
     return UserResponse.from_orm(current_user)
 
 
@@ -189,7 +189,7 @@ class PasswordChangeRequest(_BaseModel):
 
 
 @router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
-async def change_password(
+def change_password(
     data: PasswordChangeRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -206,7 +206,7 @@ async def change_password(
 
 
 @router.get("/verify-token", response_model=VerifyTokenResponse)
-async def verify_token(current_user: User = Depends(get_current_user)):
+def verify_token(current_user: User = Depends(get_current_user)):
     """
     Internal endpoint used by other services to validate tokens
     (includes blacklist check via Redis).
@@ -236,7 +236,7 @@ class PasswordResetConfirmRequest(_BaseModel):
 
 
 @router.post("/password-reset/confirm")
-async def confirm_password_reset(
+def confirm_password_reset(
     data: PasswordResetConfirmRequest,
     db: Session = Depends(get_db),
 ):
