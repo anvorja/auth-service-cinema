@@ -7,6 +7,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_token, create_refresh_token, decode_refresh_token
 from app.core import redis_client
@@ -36,9 +37,11 @@ def register(user_data: UserRegister, db: Session = Depends(get_db)):
 
 
 def _client_ip(request: Request) -> str:
-    """La dirección que añadió el último proxy (Traefik o Render): las anteriores las puede inventar el cliente."""
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
-    return forwarded or (request.client.host if request.client else "unknown")
+    """La dirección que añadió el primero de nuestros proxies: las anteriores las puede inventar el cliente."""
+    forwarded = [ip.strip() for ip in request.headers.get("x-forwarded-for", "").split(",") if ip.strip()]
+    if forwarded:
+        return forwarded[-min(settings.TRUSTED_PROXY_HOPS, len(forwarded))]
+    return request.client.host if request.client else "unknown"
 
 
 @router.post("/login", response_model=Token)

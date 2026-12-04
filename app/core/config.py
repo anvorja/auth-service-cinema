@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 30
 
     REDIS_URL: str = ""
+    # Cuántos proxies hay delante. Local y Render: 1. AWS: 3 (CloudFront, balanceador y Traefik).
+    TRUSTED_PROXY_HOPS: int = 1
 
     # Kafka
     KAFKA_ENABLED: bool = False
