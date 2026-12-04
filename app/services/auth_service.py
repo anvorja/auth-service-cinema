@@ -28,7 +28,7 @@ def _validate_phone(phone: str) -> bool:
 class AuthService:
 
     @staticmethod
-    async def register_user(db: Session, data: UserRegister) -> User:
+    def register_user(db: Session, data: UserRegister) -> User:
         if not _validate_email(data.email):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid email format")
         if not _validate_phone(data.phone):

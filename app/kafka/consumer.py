@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from aiokafka import AIOKafkaConsumer
+from aiokafka.errors import CommitFailedError
 from sqlalchemy import text
 from app.core.config import settings
 from app.kafka.producer import enqueue, notify
@@ -71,6 +72,14 @@ def _send_to_dlq(topic: str, raw: bytes | None, error: Exception, db_factory) ->
     logger.warning("Mensaje apartado en la cola de errores | dlq_topic=%s", dlq_topic)
 
 
+async def _commit(consumer: AIOKafkaConsumer) -> None:
+    """Si el grupo se reorganizó mientras tanto, otra copia vuelve a leer el mensaje: no hay que reiniciar nada."""
+    try:
+        await consumer.commit()
+    except CommitFailedError:
+        logger.warning("El mensaje lo volverá a leer otra copia del servicio")
+
+
 async def _run_consumer(db_factory) -> None:
     consumer = AIOKafkaConsumer(
         *_HANDLERS,
@@ -82,6 +91,8 @@ async def _run_consumer(db_factory) -> None:
         ssl_context=ssl.create_default_context(),
         group_id=settings.KAFKA_GROUP_ID,
         retry_backoff_ms=1000,  # con Kafka caído, un intento por segundo y no cientos
+        request_timeout_ms=15_000,  # un nodo que muere sin avisar no contesta nunca: no esperarlo 40 s
+        metadata_max_age_ms=30_000,  # cada cuánto busca temas nuevos: con el valor de fábrica tardaba 5 minutos
         auto_offset_reset="earliest",
         enable_auto_commit=False,
     )
@@ -94,7 +105,7 @@ async def _run_consumer(db_factory) -> None:
             except Exception as exc:
                 logger.error("Error procesando %s: %s", msg.topic, exc)
                 _send_to_dlq(msg.topic, msg.value, exc, db_factory)
-            await consumer.commit()
+            await _commit(consumer)
     finally:
         await consumer.stop()
 

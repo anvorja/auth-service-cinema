@@ -20,13 +20,14 @@ async def lifespan(_: FastAPI):
     from app.core import redis_client
     from app.kafka.producer import run_outbox
     from app.kafka.consumer import start_consumer
-    from app.core.database import SessionLocal
+    from app.core.database import BackgroundSession, one_at_a_time
 
     logger.info("Auth Service starting...")
 
     from app.models.base import Base
     from app.core.database import engine
-    Base.metadata.create_all(bind=engine)
+    with one_at_a_time():
+        Base.metadata.create_all(bind=engine)
 
     if redis_client.is_healthy():
         logger.info("Redis blacklist: connected")
@@ -34,7 +35,7 @@ async def lifespan(_: FastAPI):
         logger.warning("Redis blacklist: unavailable — logout will not invalidate tokens")
 
     outbox_task = asyncio.create_task(run_outbox())
-    consumer_task = asyncio.create_task(start_consumer(SessionLocal))
+    consumer_task = asyncio.create_task(start_consumer(BackgroundSession))
 
     yield
 
@@ -73,7 +74,7 @@ app.include_router(router)
 
 
 @app.get("/health")
-async def health():
+def health():
     from app.core import redis_client
     return {
         "status": "healthy",
