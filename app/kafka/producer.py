@@ -32,6 +32,12 @@ def enqueue(db: Session, topic: str, payload: dict[str, Any]) -> None:
     db.add(OutboxEvent(topic=topic, payload=json.loads(json.dumps(payload, default=str))))
 
 
+def key_of(topic: str, payload: dict[str, Any]) -> bytes | None:
+    """Los eventos de un usuario van con su id: caen en la misma partición y llegan en el orden en que se publicaron."""
+    user_id = payload.get("user_id", payload.get("id")) if topic.startswith("user.") else None
+    return None if user_id is None else str(user_id).encode()
+
+
 def notify() -> None:
     """Publica ya, sin esperar a la siguiente revisión. Se llama después del commit."""
     if _loop is not None:
@@ -84,7 +90,8 @@ async def _publish_pending() -> int:
         try:
             for event in events:
                 producer = await _get_producer()
-                await asyncio.wait_for(producer.send_and_wait(event.topic, event.payload), _SEND_TIMEOUT_SECONDS)
+                key = key_of(event.topic, event.payload)
+                await asyncio.wait_for(producer.send_and_wait(event.topic, event.payload, key=key), _SEND_TIMEOUT_SECONDS)
                 logger.info("Evento publicado | topic=%s | id=%s", event.topic, event.id)
                 db.delete(event)
         finally:
