@@ -110,25 +110,17 @@ def test_verify_token_para_los_demas_servicios(client, register, login):
     assert r.json() == {"valid": True, "user_id": 1, "email": "ana@cinemaplus.co", "role": "customer"}
 
 
-def test_token_sin_tipo_o_sin_vencimiento_no_abre_la_cuenta(client, register):
+def test_token_sin_tipo_vencimiento_o_emisor_no_abre_la_cuenta(client, register):
     import jwt
     from datetime import datetime, timedelta, timezone
-    from app.core.config import settings
+    from app.core import security
     email = register()["email"]
-    for campo in ("type", "exp"):
-        claims = {"sub": email, "type": "access", "exp": datetime.now(timezone.utc) + timedelta(minutes=30)}
+    for campo in ("type", "exp", "iss"):
+        claims = {"sub": email, "type": "access", "iss": "cinemaplus-auth",
+                  "exp": datetime.now(timezone.utc) + timedelta(minutes=30)}
         del claims[campo]
-        sin = jwt.encode(claims, settings.JWT_SECRET, algorithm="HS256")
+        sin = jwt.encode(claims, security._private_key, algorithm="RS256")
         assert client.get("/api/v1/auth/me", headers=bearer(sin)).status_code == 401, campo
-
-
-def test_no_arranca_con_un_secreto_corto(monkeypatch):
-    import pytest
-    from pydantic import ValidationError
-    from app.core.config import Settings
-    monkeypatch.setenv("JWT_SECRET", "corto")
-    with pytest.raises(ValidationError):
-        Settings()
 
 
 def test_cors_no_entrega_credenciales_a_cualquier_sitio(client):

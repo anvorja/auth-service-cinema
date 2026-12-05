@@ -63,8 +63,8 @@ los entrega en ese orden.
 | Variable | Requerida | Uso |
 |---|---|---|
 | `DATABASE_URL` | Sí | Conexión a `cinema_auth` |
-| `JWT_SECRET` | Sí | Firma de access/refresh tokens |
-| `JWT_ALGORITHM` | No (`HS256`) | Algoritmo de firma |
+| `JWT_PRIVATE_KEY` | Sí | Clave privada RSA (PEM, 2048 bits o más) con que solo auth firma los tokens (RS256). Los demás servicios validan con la pública, en `GET /api/v1/auth/jwks.json`. Puede ir en una línea con `\n` |
+| `JWT_ISSUER` | No (`cinemaplus-auth`) | Emisor que llevan los tokens y que los demás exigen |
 | `JWT_EXPIRE_MINUTES` | No (`30`) | Vigencia del access token |
 | `REDIS_URL` | No (vacío = blacklist deshabilitada, logout no invalida tokens) | Blacklist de tokens y contadores de intentos |
 | `KAFKA_ENABLED` | No (`false`) | Habilita producer y consumer de Kafka |

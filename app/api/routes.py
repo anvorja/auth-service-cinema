@@ -4,12 +4,12 @@ import logging
 import re
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import decode_token, create_refresh_token, decode_refresh_token
+from app.core.security import decode_token, create_refresh_token, decode_refresh_token, jwks
 from app.core import redis_client
 from app.kafka.producer import enqueue, notify
 from app.services.auth_service import AuthService
@@ -209,6 +209,16 @@ def change_password(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Contraseña actual incorrecta")
     current_user.password_hash = get_password_hash(data.new_password)
     db.commit()
+
+
+@router.get("/jwks.json")
+def public_keys(response: Response):
+    """
+    Las claves públicas con que los demás servicios validan los tokens (RS256). Son públicas: no sirven para
+    firmar. Se pueden guardar 5 minutos.
+    """
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return jwks()
 
 
 @router.get("/verify-token", response_model=VerifyTokenResponse)
