@@ -30,7 +30,8 @@ def get_current_user(
         )
 
     payload = decode_token(token)
-    if not payload:
+    # El refresh dura 7 días: solo sirve para pedir un access nuevo, no para usar la API.
+    if not payload or payload.get("type", "access") != "access":
         raise exc
 
     user_email = payload.get("sub")
