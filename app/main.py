@@ -6,11 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.api.routes import router
+from app.core import telemetry
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
+telemetry.setup_logging()
 logger = logging.getLogger(__name__)
 
 
@@ -26,8 +24,10 @@ async def lifespan(_: FastAPI):
 
     from app.models.base import Base
     from app.core.database import engine
+    from app.models.outbox import upgrade_outbox
     with one_at_a_time():
         Base.metadata.create_all(bind=engine)
+        upgrade_outbox(engine)
 
     if redis_client.is_healthy():
         logger.info("Redis blacklist: connected")
@@ -58,6 +58,8 @@ app = FastAPI(
     description="Authentication and token management service",
     lifespan=lifespan,
 )
+
+telemetry.setup(app, "auth-service")
 
 # Métricas de Prometheus (latencia/conteo por endpoint) en /metrics
 Instrumentator().instrument(app).expose(app)

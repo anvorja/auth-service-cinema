@@ -107,6 +107,15 @@ Las pruebas ignoran `DATABASE_URL`, `REDIS_URL` y el `.env`, y solo aceptan una 
 nombre: nunca tocan la de desarrollo. En CI corren en el job
 «Calidad y build», con Postgres y Redis como contenedores del job.
 
+## Trazas
+
+Cada petición recibe un `trace_id` (OpenTelemetry) que sigue por HTTP y por Kafka en el encabezado W3C `traceparent`.
+Sale en cada línea de log (`trace_id=…`) y vuelve al cliente en `X-Request-Id`: con él se encuentra la misma compra en
+los logs de todos los servicios. Los eventos de la outbox guardan la traza de quien los generó (`trace_context`) y
+salen con ella. Cada mensaje que consume se procesa dentro de la traza de quien lo publicó. Con
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (lo pone `infra-cinema/docker-compose.monitoring.yml`) las trazas se envían a
+Jaeger; sin ella, el id igual viaja. Código en `app/core/telemetry.py`.
+
 ## Flujo de trabajo: Gitflow
 
 | Rama        | Sale de   | Entra a (vía PR)         | Método en GitHub | Para |
