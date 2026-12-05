@@ -1,5 +1,6 @@
 """
-Las pruebas usan un Postgres y un Redis desechables: vacían las tablas y Redis entre una prueba y otra.
+Las pruebas usan un Postgres y un Redis desechables: cada corrida empieza con el esquema vacío y cada prueba vacía
+las tablas y Redis.
 Se fijan aquí, encima de cualquier variable o .env, para no tocar nunca la base de desarrollo.
 En CI son los contenedores del job; en local, los del README (sección Pruebas).
 """
@@ -24,7 +25,10 @@ PASSWORD = "Clave-segura1"
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _tablas():
+def _esquema():
+    assert engine.url.database == "ci" or "test" in engine.url.database, "Las pruebas solo corren en una base de pruebas"
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
     Base.metadata.create_all(bind=engine)
 
 

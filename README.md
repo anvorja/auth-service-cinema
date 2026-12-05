@@ -95,7 +95,8 @@ pip install -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://ci:ci@localhost:55432/ci TEST_REDIS_URL=redis://localhost:56379/15 pytest -q
 ```
 
-Las pruebas ignoran `DATABASE_URL`, `REDIS_URL` y el `.env`: nunca tocan la base de desarrollo. En CI corren en el job
+Las pruebas ignoran `DATABASE_URL`, `REDIS_URL` y el `.env`, y solo aceptan una base llamada `ci` o con `test` en el
+nombre: nunca tocan la de desarrollo. En CI corren en el job
 «Calidad y build», con Postgres y Redis como contenedores del job.
 
 ## Flujo de trabajo: Gitflow
