@@ -24,7 +24,7 @@ permissions:
 # Valores falsos: solo permiten cargar la app sin base de datos, Kafka ni servicios externos.
 env:
   DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-  JWT_SECRET: ci-valor-falso
+  JWT_SECRET: ci-valor-falso-de-32-caracteres-minimo
 
 jobs:
   lint:

@@ -64,8 +64,10 @@ Instrumentator().instrument(app).expose(app)
 
 app.add_middleware(
     CORSMiddleware,
+    # Cualquier origen, pero sin credenciales: la web manda el token en Authorization, no en cookies. Con "*" y
+    # credenciales, Starlette devuelve el origen que pida y cualquier sitio podría llamar con la sesión del navegador.
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

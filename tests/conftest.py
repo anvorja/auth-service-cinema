@@ -8,7 +8,7 @@ import os
 
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql://ci:ci@localhost:5432/ci")
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
-os.environ["JWT_SECRET"] = "secreto-de-pruebas"
+os.environ["JWT_SECRET"] = "secreto-de-pruebas-de-32-caracteres-minimo"
 os.environ["KAFKA_ENABLED"] = "false"
 
 import pytest  # noqa: E402
