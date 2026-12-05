@@ -1,4 +1,6 @@
 # app/core/config.py
+from pydantic import Field
+from typing import Literal
 from pydantic_settings import BaseSettings
 
 
@@ -7,8 +9,9 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
 
     DATABASE_URL: str
-    JWT_SECRET: str
-    JWT_ALGORITHM: str = "HS256"
+    # Con una clave corta o vacía se podrían falsificar tokens: no arranca.
+    JWT_SECRET: str = Field(min_length=32)
+    JWT_ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
     JWT_EXPIRE_MINUTES: int = 30
 
     REDIS_URL: str = ""
