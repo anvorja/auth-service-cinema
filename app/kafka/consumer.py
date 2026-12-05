@@ -16,6 +16,7 @@ from aiokafka import AIOKafkaConsumer
 from aiokafka.errors import CommitFailedError
 from sqlalchemy import text
 from app.core.config import settings
+from app.kafka.contracts import checked
 from app.kafka.producer import enqueue, notify
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,7 @@ async def _run_consumer(db_factory) -> None:
         logger.info("Consumidor iniciado | topics=%s", list(_HANDLERS))
         async for msg in consumer:
             try:
-                await _HANDLERS[msg.topic](json.loads(msg.value), db_factory)
+                await _HANDLERS[msg.topic](checked(msg.topic, msg.value), db_factory)
             except Exception as exc:
                 logger.error("Error procesando %s: %s", msg.topic, exc)
                 _send_to_dlq(msg.topic, msg.value, exc, db_factory)
