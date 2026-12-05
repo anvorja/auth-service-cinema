@@ -6,9 +6,16 @@ En CI son los contenedores del job; en local, los del README (sección Pruebas).
 """
 import os
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql://ci:ci@localhost:5432/ci")
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
-os.environ["JWT_SECRET"] = "secreto-de-pruebas-de-32-caracteres-minimo"
+# Una clave RSA nueva en cada corrida: ninguna clave privada queda en el repositorio. En una sola línea, con los
+# saltos escritos como \n, como en un .env.
+os.environ["JWT_PRIVATE_KEY"] = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+).decode().replace("\n", "\\n")
 os.environ["KAFKA_ENABLED"] = "false"
 
 import pytest  # noqa: E402

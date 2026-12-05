@@ -24,7 +24,6 @@ permissions:
 # Valores falsos: solo permiten cargar la app sin base de datos, Kafka ni servicios externos.
 env:
   DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-  JWT_SECRET: ci-valor-falso-de-32-caracteres-minimo
 
 jobs:
   lint:
@@ -71,7 +70,8 @@ jobs:
       - name: Compilar todo el código
         run: python -m compileall -q app
       - name: La app carga (configuración e imports)
-        run: python -c "import app.main"
+        # Una clave de usar y tirar: solo para comprobar que carga.
+        run: JWT_PRIVATE_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)" python -c "import app.main"
       - name: Pruebas (pytest)
         run: pytest -q
 
@@ -91,7 +91,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Prueba de humo (la app carga dentro de la imagen, sin red)
-        run: docker run --rm --network none -e DATABASE_URL -e JWT_SECRET --entrypoint python auth-service-cinema:ci -c "import app.main"
+        # Una clave de usar y tirar: solo para comprobar que arranca.
+        run: |
+          JWT_PRIVATE_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)" docker run --rm --network none \
+            -e DATABASE_URL -e JWT_PRIVATE_KEY --entrypoint python auth-service-cinema:ci -c "import app.main"
       # En main y develop: la imagen probada viaja al job de publicación, que corre cuando pasan todos los checks.
       - name: Guardar la imagen probada
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
