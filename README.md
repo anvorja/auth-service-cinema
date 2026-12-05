@@ -82,6 +82,22 @@ y, opcionalmente, `REDIS_URL`. En la práctica se levanta junto al resto del
 stack vía `../infra-cinema/docker-compose.dev.yml` — ver
 `../IMPLEMENTATION-GUIDE.md` para el procedimiento completo.
 
+## Pruebas
+
+`tests/` prueba la API de punta a punta contra un Postgres y un Redis desechables: vacía las tablas y Redis antes de cada
+prueba. Cubre registro, inicio de sesión y su límite de intentos, tokens (un refresh no abre la API y «cerrar todas las
+sesiones» también lo invalida), cambio y restablecimiento de la contraseña, Redis caído y los eventos de Kafka.
+
+```bash
+docker run -d --rm --name pruebas-pg -p 127.0.0.1:55432:5432 -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci postgres:16-alpine
+docker run -d --rm --name pruebas-redis -p 127.0.0.1:56379:6379 redis:7-alpine
+pip install -r requirements-dev.txt
+TEST_DATABASE_URL=postgresql://ci:ci@localhost:55432/ci TEST_REDIS_URL=redis://localhost:56379/15 pytest -q
+```
+
+Las pruebas ignoran `DATABASE_URL`, `REDIS_URL` y el `.env`: nunca tocan la base de desarrollo. En CI corren en el job
+«Calidad y build», con Postgres y Redis como contenedores del job.
+
 ## Flujo de trabajo: Gitflow
 
 | Rama        | Sale de   | Entra a (vía PR)         | Método en GitHub | Para |
