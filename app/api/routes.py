@@ -93,6 +93,9 @@ def login(request: Request, login_data: UserLogin, db: Session = Depends(get_db)
     redis_client.reset_email_attempts(login_data.email)
     user = result["user"]
     refresh_token = create_refresh_token(subject=user.email)
+    # Se registra con los access de la cuenta para que «cerrar todas las sesiones» también lo invalide.
+    refresh_payload = decode_token(refresh_token)
+    redis_client.track_user_token(user.id, refresh_token, refresh_payload.get("exp", 0) if refresh_payload else 0)
     return {
         "access_token": result["access_token"],
         "refresh_token": refresh_token,
