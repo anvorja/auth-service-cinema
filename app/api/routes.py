@@ -194,7 +194,17 @@ class PasswordChangeRequest(_BaseModel):
     new_password: str = Field(..., min_length=6, description="Nueva contraseña (mínimo 6 caracteres)")
 
 
-@router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
+def _new_session(user: User) -> dict:
+    """Un access y un refresh nuevos, registrados con la cuenta para que «cerrar todas las sesiones» los alcance."""
+    from app.core.security import create_access_token
+    access, refresh = create_access_token(subject=user.email), create_refresh_token(subject=user.email)
+    for token in (access, refresh):
+        payload = decode_token(token)
+        redis_client.track_user_token(user.id, token, payload.get("exp", 0) if payload else 0)
+    return {"access_token": access, "refresh_token": refresh, "token_type": "bearer"}
+
+
+@router.put("/password")
 def change_password(
     data: PasswordChangeRequest,
     current_user: User = Depends(get_current_user),
@@ -203,12 +213,19 @@ def change_password(
     """
     Cambiar contraseña. Requiere la contraseña actual para confirmar la identidad.
     Responsabilidad de auth-service porque es el dueño de las credenciales.
+
+    Cierra todas las sesiones de la cuenta (las de otros dispositivos y esta) y devuelve una sesión nueva para quien la
+    cambió: la UI guarda estos tokens en lugar de los de antes y sigue adentro. Quien la cambia porque alguien entró a
+    su cuenta lo deja fuera.
     """
     from app.core.security import verify_password, get_password_hash
     if not verify_password(data.current_password, current_user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Contraseña actual incorrecta")
     current_user.password_hash = get_password_hash(data.new_password)
     db.commit()
+    revoked = redis_client.revoke_all_user_tokens(current_user.id)
+    logger.info("Password changed for user_id=%s; %s token(s) revoked", current_user.id, revoked)
+    return _new_session(current_user)
 
 
 @router.get("/jwks.json")
@@ -289,8 +306,9 @@ def confirm_password_reset(
             f"La contraseña no cumple los requisitos de seguridad: {', '.join(issues)}.",
         )
 
-    token_hash = hashlib.sha256(data.token.encode()).hexdigest()
-    email = redis_client.get_password_reset_email(token_hash)
+    # El enlace se consume aquí, después de validar la contraseña: una débil no lo gasta. Leerlo y borrarlo es un
+    # solo paso, así que dos peticiones a la vez con el mismo enlace no pueden usarlo las dos.
+    email = redis_client.consume_password_reset_token(hashlib.sha256(data.token.encode()).hexdigest())
     if not email:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -308,10 +326,10 @@ def confirm_password_reset(
     user.password_hash = get_password_hash(data.new_password)
     db.commit()
 
-    # One-time use: invalidate the token and clear the attempt counter
-    redis_client.delete_password_reset_token(token_hash)
+    # Quien cambia la contraseña porque cree que alguien entró a su cuenta debe dejarlo fuera: se cierran todas las
+    # sesiones, como en logout-all (los access tokens y los refresh tokens).
+    redis_client.revoke_all_user_tokens(user.id)
     redis_client.reset_email_attempts(email)
     redis_client.clear_login_attempts(email)
-
-    logger.info("Password reset confirmed for user: %s", email)
+    logger.info("Password reset confirmed for user_id=%s", user.id)  # sin el correo: es un dato personal
     return {"message": "Contraseña restablecida exitosamente. Ya puedes iniciar sesión con tu nueva contraseña."}

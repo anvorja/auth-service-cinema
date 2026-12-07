@@ -61,7 +61,7 @@ class AuthService:
         db.commit()
         notify()
         db.refresh(user)
-        logger.info("User registered: %s", user.email)
+        logger.info("User registered: user_id=%s", user.id)  # sin el correo: es un dato personal
 
         return user
 
@@ -82,5 +82,5 @@ class AuthService:
         payload = decode_token(token)
         exp = payload.get("exp", 0) if payload else 0
         redis_client.track_user_token(user.id, token, exp)
-        logger.info("User logged in: %s", user.email)
+        logger.info("User logged in: user_id=%s", user.id)
         return {"access_token": token, "token_type": "bearer", "user": user}

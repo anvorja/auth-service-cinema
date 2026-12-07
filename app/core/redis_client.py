@@ -7,7 +7,7 @@ Key schema:
   user_tokens:<user_id>                — Sorted Set, score = exp_timestamp, member = sha256(token)
   login_attempts:<ip>                  — Counter with 15-min TTL (legacy, kept for compatibility)
   login_attempts:email:<sha256_email>  — Counter with 15-min TTL per user email
-  password_reset:<token_hash>          — email value, TTL 30 min (one-time use)
+  password_reset:<token_hash>          — email value, TTL 30 min (one-time use: se lee y se borra con GETDEL)
   password_reset_sent:<sha256_email>   — cooldown flag, TTL 15 min (prevent email spam)
 """
 import hashlib
@@ -288,24 +288,16 @@ def store_password_reset_token(email: str, token_hash: str) -> None:
         logger.error("Error storing reset token: %s", exc)
 
 
-def get_password_reset_email(token_hash: str) -> Optional[str]:
-    """Return the email associated with *token_hash*, or None if missing/expired."""
+def consume_password_reset_token(token_hash: str) -> Optional[str]:
+    """
+    El correo dueño del token, y lo borra en el mismo paso (GETDEL): dos peticiones a la vez con el mismo enlace no
+    pueden usarlo las dos. None si no existe, ya se usó o venció.
+    """
     client = _get_client()
     if client is None:
         return None
     try:
-        return client.get(_reset_token_key(token_hash))
+        return client.getdel(_reset_token_key(token_hash))
     except Exception as exc:
-        logger.error("Error retrieving reset token: %s", exc)
+        logger.error("Error consuming reset token: %s", exc)
         return None
-
-
-def delete_password_reset_token(token_hash: str) -> None:
-    """Consume (invalidate) the token after a successful password reset."""
-    client = _get_client()
-    if client is None:
-        return
-    try:
-        client.delete(_reset_token_key(token_hash))
-    except Exception as exc:
-        logger.error("Error deleting reset token: %s", exc)
