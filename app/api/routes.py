@@ -289,8 +289,9 @@ def confirm_password_reset(
             f"La contraseña no cumple los requisitos de seguridad: {', '.join(issues)}.",
         )
 
-    token_hash = hashlib.sha256(data.token.encode()).hexdigest()
-    email = redis_client.get_password_reset_email(token_hash)
+    # El enlace se consume aquí, después de validar la contraseña: una débil no lo gasta. Leerlo y borrarlo es un
+    # solo paso, así que dos peticiones a la vez con el mismo enlace no pueden usarlo las dos.
+    email = redis_client.consume_password_reset_token(hashlib.sha256(data.token.encode()).hexdigest())
     if not email:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -308,10 +309,10 @@ def confirm_password_reset(
     user.password_hash = get_password_hash(data.new_password)
     db.commit()
 
-    # One-time use: invalidate the token and clear the attempt counter
-    redis_client.delete_password_reset_token(token_hash)
+    # Quien cambia la contraseña porque cree que alguien entró a su cuenta debe dejarlo fuera: se cierran todas las
+    # sesiones, como en logout-all (los access tokens y los refresh tokens).
+    redis_client.revoke_all_user_tokens(user.id)
     redis_client.reset_email_attempts(email)
     redis_client.clear_login_attempts(email)
-
-    logger.info("Password reset confirmed for user: %s", email)
+    logger.info("Password reset confirmed for user_id=%s", user.id)  # sin el correo: es un dato personal
     return {"message": "Contraseña restablecida exitosamente. Ya puedes iniciar sesión con tu nueva contraseña."}
