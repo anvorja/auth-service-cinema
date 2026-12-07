@@ -7,6 +7,7 @@ al rotar la clave, el JWKS puede publicar la nueva y la anterior a la vez.
 import base64
 import hashlib
 import json
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -43,7 +44,10 @@ def jwks() -> dict:
 
 
 def _sign(subject: str, token_type: str, expire: datetime) -> str:
-    claims = {"exp": expire, "sub": subject, "type": token_type, "iss": settings.JWT_ISSUER}
+    # jti hace único cada token: sin él, dos de la misma persona en el mismo segundo salían iguales, y cerrar uno (o
+    # ponerlo en la lista negra al cambiar la contraseña) cerraba también el otro. Los demás servicios lo ignoran.
+    claims = {"exp": expire, "iat": datetime.now(timezone.utc), "sub": subject, "type": token_type,
+              "iss": settings.JWT_ISSUER, "jti": secrets.token_urlsafe(16)}
     return jwt.encode(claims, _private_key, algorithm=ALGORITHM, headers={"kid": PUBLIC_JWK["kid"]})
 
 

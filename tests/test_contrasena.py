@@ -12,7 +12,7 @@ def test_cambio_pide_la_contrasena_actual(client, register, login):
     assert r.status_code == 400
     r = client.put("/api/v1/auth/password", headers=bearer(token),
                    json={"current_password": PASSWORD, "new_password": NUEVA})
-    assert r.status_code == 204
+    assert r.status_code == 200  # con la sesión nueva (ver la prueba de las demás sesiones)
     assert login().status_code == 401
     assert login(password=NUEVA).status_code == 200
 
@@ -106,3 +106,26 @@ def test_registrarse_e_iniciar_sesion_no_dejan_el_correo_en_el_log(register, log
         register()
         login()
     assert "user_id=" in caplog.text and "ana@cinemaplus.co" not in caplog.text
+
+
+def test_cambiar_la_contrasena_cierra_las_demas_sesiones_y_entrega_una_nueva(client, register, login):
+    """La de otro dispositivo (quizá de un intruso) queda fuera; quien la cambió sigue adentro con los tokens nuevos."""
+    register()
+    otra = login(ip="10.0.0.2").json()
+    esta = login().json()
+    r = client.put("/api/v1/auth/password", headers=bearer(esta["access_token"]),
+                   json={"current_password": PASSWORD, "new_password": NUEVA})
+    assert r.status_code == 200
+    nueva = r.json()
+    assert nueva["token_type"] == "bearer" and nueva["access_token"] and nueva["refresh_token"]
+    for vieja in (otra, esta):
+        assert client.get("/api/v1/auth/me", headers=bearer(vieja["access_token"])).status_code == 401
+        assert client.post("/api/v1/auth/refresh", json={"refresh_token": vieja["refresh_token"]}).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=bearer(nueva["access_token"])).status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": nueva["refresh_token"]}).status_code == 200
+
+
+def test_dos_tokens_del_mismo_segundo_son_distintos():
+    from app.core.security import create_access_token, decode_token
+    a, b = create_access_token("ana@cinemaplus.co"), create_access_token("ana@cinemaplus.co")
+    assert a != b and decode_token(a)["jti"] != decode_token(b)["jti"]

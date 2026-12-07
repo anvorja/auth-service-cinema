@@ -194,7 +194,17 @@ class PasswordChangeRequest(_BaseModel):
     new_password: str = Field(..., min_length=6, description="Nueva contraseña (mínimo 6 caracteres)")
 
 
-@router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
+def _new_session(user: User) -> dict:
+    """Un access y un refresh nuevos, registrados con la cuenta para que «cerrar todas las sesiones» los alcance."""
+    from app.core.security import create_access_token
+    access, refresh = create_access_token(subject=user.email), create_refresh_token(subject=user.email)
+    for token in (access, refresh):
+        payload = decode_token(token)
+        redis_client.track_user_token(user.id, token, payload.get("exp", 0) if payload else 0)
+    return {"access_token": access, "refresh_token": refresh, "token_type": "bearer"}
+
+
+@router.put("/password")
 def change_password(
     data: PasswordChangeRequest,
     current_user: User = Depends(get_current_user),
@@ -203,12 +213,19 @@ def change_password(
     """
     Cambiar contraseña. Requiere la contraseña actual para confirmar la identidad.
     Responsabilidad de auth-service porque es el dueño de las credenciales.
+
+    Cierra todas las sesiones de la cuenta (las de otros dispositivos y esta) y devuelve una sesión nueva para quien la
+    cambió: la UI guarda estos tokens en lugar de los de antes y sigue adentro. Quien la cambia porque alguien entró a
+    su cuenta lo deja fuera.
     """
     from app.core.security import verify_password, get_password_hash
     if not verify_password(data.current_password, current_user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Contraseña actual incorrecta")
     current_user.password_hash = get_password_hash(data.new_password)
     db.commit()
+    revoked = redis_client.revoke_all_user_tokens(current_user.id)
+    logger.info("Password changed for user_id=%s; %s token(s) revoked", current_user.id, revoked)
+    return _new_session(current_user)
 
 
 @router.get("/jwks.json")
