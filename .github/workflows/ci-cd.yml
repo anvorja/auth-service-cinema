@@ -73,7 +73,14 @@ jobs:
         # Una clave de usar y tirar: solo para comprobar que carga.
         run: JWT_PRIVATE_KEY="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)" python -c "import app.main"
       - name: Pruebas (pytest)
-        run: pytest -q
+        run: pytest -q --cov --cov-report=term --cov-report=xml
+      - name: Publicar cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura
+          path: coverage.xml
+          if-no-files-found: ignore
 
   docker:
     name: Imagen Docker
